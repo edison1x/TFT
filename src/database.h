@@ -44,6 +44,10 @@ public:
 private:
     void execute(const char* sql);
 
+    /** Adds a column to a table made by an older version of this program. */
+    void addColumnIfMissing(const std::string& table, const std::string& column,
+                            const std::string& type);
+
     sqlite3* db_ = nullptr;
     std::mutex mutex_;
 };

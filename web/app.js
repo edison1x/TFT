@@ -1,6 +1,6 @@
 /**
  * Dashboard front end. All statistics are calculated by the C++ program; this
- * file only fetches them and draws them.
+ * file only fetches them and draws them. Shared helpers are in common.js.
  */
 "use strict";
 
@@ -9,20 +9,9 @@ const ROLLING = 10;      // games in the moving average
 const TABLE_ROWS = 12;   // rows shown before "Show all"
 const PAGE = 20;         // matches shown at a time
 
-const $ = (id) => document.getElementById(id);
 const state = { data: null, group: "traits", sort: "games", showAll: false, shown: PAGE, comp: null, request: 0 };
 
 // ---- Helpers ----------------------------------------------------------------
-
-/**
- * Creates an element. Text is always added as text and never as HTML, so a
- * player's name cannot inject code into the page.
- */
-function el(tag, props = {}, ...children) {
-  const node = Object.assign(document.createElement(tag), props);
-  node.append(...children);
-  return node;
-}
 
 /** Creates an SVG element with the given attributes. */
 function svg(tag, attributes = {}, text) {
@@ -32,31 +21,12 @@ function svg(tag, attributes = {}, text) {
   return node;
 }
 
-/** Turns "TFT15_Item_InfinityEdge" into "Infinity Edge". */
-function prettyName(id) {
-  return id.replace(/^[^_]+_(Item_)?/, "").replace(/_/g, " ")
-           .replace(/([a-z])([A-Z])/g, "$1 $2");
-}
-
 const ordinal = (n) => n + (["th", "st", "nd", "rd"][n] || "th");  // correct for 1 to 8
 const percent = (x) => Math.round(100 * x) + "%";
 const signed = (x, digits) => (x > 0 ? "+" : x < 0 ? "\u2212" : "") + Math.abs(x).toFixed(digits);
 const queueName = (id) => QUEUES[id] || "Mode " + id;
 const date = (ms) => new Date(ms).toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric" });
 const listOf = (traits) => traits.map((t) => `${t.units} ${prettyName(t.id)}`).join(", ") || "No active traits";
-
-/** Fetches JSON, throwing the server's own message if the request fails. */
-async function getJson(url, options) {
-  let response;
-  try {
-    response = await fetch(url, options);
-  } catch {
-    throw new Error("Cannot reach the program. Is \"tft serve\" still running?");
-  }
-  const body = await response.json();
-  if (!response.ok) throw new Error(body.error);
-  return body;
-}
 
 function showTooltip(x, y, value, ...lines) {
   const tip = $("tooltip");
@@ -165,10 +135,6 @@ function drawTrend(matches) {
 }
 
 // ---- Tables -----------------------------------------------------------------
-
-function row(tag, cells) {
-  return el("tr", {}, ...cells.map((c) => c instanceof Node ? c : el(tag, { textContent: c })));
-}
 
 function drawLobby(rows) {
   const body = rows.map((r) => {

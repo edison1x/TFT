@@ -5,6 +5,7 @@
 #include <cmath>
 #include <functional>
 #include <iostream>
+#include <map>
 #include <random>
 #include <set>
 #include <string>
@@ -12,9 +13,15 @@
 #include "comps.h"
 #include "database.h"
 #include "demo.h"
+#include "ladder.h"
 #include "match_parser.h"
 #include "rate_limiter.h"
+#include "set_info.h"
 #include "stats.h"
+
+#include <algorithm>
+#include <cstdio>
+#include <sqlite3.h>
 
 using namespace std::chrono_literals;
 
@@ -241,10 +248,167 @@ static void testRateLimiter() {
     CHECK(limiter.waitTime(t0 + 10s) == 0s);
 }
 
+/** A random set: each champion has 1 to 3 traits, each activated by 2 or 3 units. */
+static SetInfo randomSet(std::mt19937& rng, int champions, int traits) {
+    SetInfo set;
+    for (int t = 0; t < traits; ++t)
+        set.traits.push_back({"T" + std::to_string(t), 2 + static_cast<int>(rng() % 2), false});
+    set.traits.push_back({"Unique", 1, true});
+    for (int c = 0; c < champions; ++c) {
+        std::set<int> own;
+        for (std::size_t n = 1 + rng() % 3; own.size() < n;) own.insert(static_cast<int>(rng() % traits));
+        if (c == 0) own.insert(traits);
+        set.champions.push_back({"C" + std::to_string(c), 1 + static_cast<int>(rng() % 5),
+                                 {own.begin(), own.end()}, 0, true});
+    }
+    return set;
+}
+
+static void testDeduction() {
+    // Make boards from a known set and check that the same set is deduced.
+    std::mt19937 rng(3);
+    const SetInfo truth = randomSet(rng, 60, 25);
+    const int rarity[] = {0, 1, 2, 4, 6};
+    std::vector<Match> matches;
+    std::set<std::string> seenActive;
+    for (int m = 0; m < 100; ++m) {
+        Match match;
+        match.setNumber = 9;
+        for (int seat = 0; seat < 8; ++seat) {
+            std::set<int> board;
+            while (board.size() < 8) board.insert(static_cast<int>(rng() % 60));
+            std::map<int, int> counts;
+            Participant p;
+            for (int c : board) {
+                p.units.push_back({truth.champions[c].id, 1, {}, rarity[truth.champions[c].cost - 1]});
+                for (int t : truth.champions[c].traits) ++counts[t];
+            }
+            if (rng() % 4 == 0) {  // sometimes an emblem adds one to a trait
+                p.units[0].items.push_back("TFT_Item_SomeEmblemItem");
+                ++counts[static_cast<int>(rng() % 25)];
+            }
+            p.units.push_back({"Summon", 1, {}, 99});  // has no traits
+            for (const auto& [t, n] : counts) {
+                const bool unique = truth.traits[t].unique;
+                if (n >= truth.traits[t].activation) seenActive.insert(truth.traits[t].id);
+                p.traits.push_back({truth.traits[t].id, n, n >= truth.traits[t].activation ? 1 : 0, unique ? 1 : 3});
+            }
+            match.participants.push_back(p);
+        }
+        matches.push_back(match);
+    }
+    const SetInfo found = deduceSet(matches, 9);
+    CHECK(found.boards == 800 && found.champions.size() == 60 && found.traits.size() == 26);
+    for (const TraitInfo& t : found.traits)
+        for (const TraitInfo& original : truth.traits)
+            if (t.id == original.id) {
+                // A trait that was never active must be reported as unknown (0).
+                CHECK(t.activation == (seenActive.count(t.id) ? original.activation : 0));
+                CHECK(t.unique == original.unique);
+            }
+    int correct = 0;
+    for (const ChampionInfo& c : found.champions) {
+        const ChampionInfo& original = truth.champions[std::stoi(c.id.substr(1))];
+        std::set<std::string> a, b;
+        for (int t : c.traits) a.insert(found.traits[t].id);
+        for (int t : original.traits) b.insert(truth.traits[t].id);
+        if (a == b && c.cost == original.cost && c.certain) ++correct;
+    }
+    CHECK(correct == 60);
+    CHECK(deduceSet(matches, 1).champions.empty() && deduceSet({}, 9).boards == 0);
+}
+
+static void testLadder() {
+    // Compare with trying every board, on small random sets.
+    std::mt19937 rng(5);
+    for (int trial = 0; trial < 60; ++trial) {
+        const SetInfo set = randomSet(rng, 12, 8);
+        LadderQuery query;
+        query.maxChampions = 6;
+        query.maxCost = trial % 3 == 0 ? 3 : 5;
+        for (std::size_t n = rng() % 4; query.emblems.size() < n;) query.emblems.push_back(static_cast<int>(rng() % 8));
+        if (trial % 2) query.mustInclude = {static_cast<int>(rng() % 12)};
+        const auto boards = solveLadder(set, query, 20s);
+        CHECK(boards.size() == 6);
+        for (const LadderBoard& b : boards) {
+            std::size_t bestTraits = 0;
+            int bestCost = 0;
+            bool first = true;
+            for (unsigned mask = 0; mask < (1u << 12); ++mask) {
+                std::vector<int> chosen;
+                int cost = 0;
+                bool allowed = true;
+                for (int c = 0; c < 12; ++c) {
+                    const bool required = !query.mustInclude.empty() && query.mustInclude[0] == c;
+                    if (!(mask >> c & 1)) { allowed = allowed && !required; continue; }
+                    chosen.push_back(c);
+                    cost += set.champions[c].cost;
+                    allowed = allowed && (required || set.champions[c].cost <= query.maxCost);
+                }
+                if (!allowed || static_cast<int>(chosen.size()) > b.size) continue;
+                const std::size_t traits = activeTraits(set, chosen, query.emblems).size();
+                if (first || traits > bestTraits || (traits == bestTraits && cost < bestCost)) {
+                    bestTraits = traits;
+                    bestCost = cost;
+                    first = false;
+                }
+            }
+            CHECK(b.traitsProven && b.costProven);
+            CHECK(b.activeTraits.size() == bestTraits && b.cost == bestCost);
+        }
+    }
+
+    // An emblem cannot go on a champion that already has the trait.
+    SetInfo tiny;
+    tiny.traits = {{"A", 2, false}};
+    tiny.champions = {{"X", 1, {0}, 0, true}, {"Y", 1, {}, 0, true}};
+    CHECK(activeTraits(tiny, {0}, {0}).empty() && activeTraits(tiny, {0, 1}, {0}).size() == 1);
+
+    LadderQuery bad;
+    bad.maxChampions = 1;
+    for (const std::vector<int>& must : {std::vector<int>{0, 0}, {0, 1}, {99}}) {
+        bad.mustInclude = must;
+        bool threw = false;
+        try { solveLadder(tiny, bad, 1s); } catch (const std::invalid_argument&) { threw = true; }
+        CHECK(threw);
+    }
+}
+
+/** A database made by the first version must still open and keep its data. */
+static void testMigration() {
+    const char* path = "migration_test.db";
+    std::remove(path);
+    sqlite3* old = nullptr;
+    sqlite3_open(path, &old);
+    sqlite3_exec(old, R"(
+        CREATE TABLE units (match_id TEXT NOT NULL, puuid TEXT NOT NULL, position INTEGER NOT NULL,
+            unit_id TEXT NOT NULL, stars INTEGER NOT NULL, PRIMARY KEY (match_id, puuid, position));
+        CREATE TABLE traits (match_id TEXT NOT NULL, puuid TEXT NOT NULL, trait_id TEXT NOT NULL,
+            num_units INTEGER NOT NULL, style INTEGER NOT NULL, PRIMARY KEY (match_id, puuid, trait_id));
+        CREATE TABLE matches (match_id TEXT PRIMARY KEY, played_at INTEGER NOT NULL,
+            game_length REAL NOT NULL, queue_id INTEGER NOT NULL, set_number INTEGER NOT NULL);
+        CREATE TABLE participants (match_id TEXT, puuid TEXT, name TEXT, placement INTEGER, level INTEGER,
+            gold_left INTEGER, players_eliminated INTEGER, last_round INTEGER, time_eliminated REAL, total_damage INTEGER);
+        INSERT INTO matches VALUES ('old', 1, 1, 1100, 15);
+        INSERT INTO participants VALUES ('old', 'me', '', 3, 8, 0, 0, 30, 1, 1);
+        INSERT INTO units VALUES ('old', 'me', 0, 'Jinx', 2);
+        INSERT INTO traits VALUES ('old', 'me', 'Sniper', 2, 1);)", nullptr, nullptr, nullptr);
+    sqlite3_close(old);
+    for (int open = 0; open < 2; ++open) {  // the second time there is nothing to add
+        Database db(path);
+        if (open == 0) db.saveMatch(parseMatch(kMatchJson));
+        const auto matches = db.loadMatches("me");
+        CHECK(matches.size() == 2);
+        CHECK(matches[0].find("me")->units[0].rarity == -1 && matches[0].find("me")->traits[0].tierTotal == 0);
+    }
+    std::remove(path);
+}
+
 int main() {
     const std::pair<const char*, std::function<void()>> tests[] = {
         {"parser", testParser}, {"database", testDatabase}, {"intervals", testIntervals},
-        {"stats", testStats}, {"clustering", testClustering}, {"comps", testComps}, {"filter and demo", testFilterAndDemo}, {"rate limiter", testRateLimiter}};
+        {"stats", testStats}, {"clustering", testClustering}, {"comps", testComps},
+        {"deduction", testDeduction}, {"ladder", testLadder}, {"migration", testMigration}, {"filter and demo", testFilterAndDemo}, {"rate limiter", testRateLimiter}};
     for (const auto& [name, test] : tests) {
         std::cout << "Testing " << name << '\n';
         try {

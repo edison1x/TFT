@@ -21,6 +21,10 @@ struct ServerOptions {
  *
  *   GET  /api/stats?queue=&set=&last=   statistics (all parameters optional)
  *   GET  /api/match?id=                 every board in one match
+ *   GET  /api/set?set=                  champions and traits (default: newest set)
+ *   GET  /api/ladder?set=&level=&maxCost=&must=&emblems=
+ *                                       Trait Ladder boards; must and emblems are
+ *                                       comma-separated indices from /api/set
  *   POST /api/sync                      download new matches from Riot
  *
  * @throws std::runtime_error if the port or web folder cannot be used.

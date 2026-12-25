@@ -1,0 +1,61 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Trait Ladder - TFT Stats</title>
+  <link rel="icon" href="data:,">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <nav>
+    <a href="index.html">My stats</a>
+    <a href="ladder.html" aria-current="page">Trait Ladder</a>
+  </nav>
+  <header><h1>Trait Ladder</h1></header>
+  <p class="note">Finds the board with the most active non-unique traits for each number of champions, and the
+    cheapest one if several tie. It does not consider how strong a board is in combat.</p>
+
+  <form id="query" class="card">
+    <div class="fields">
+      <label>Set <select id="set"></select></label>
+      <label>Most champions <input id="level" type="number" min="1" max="12" value="8" required></label>
+      <label>Highest cost
+        <select id="maxCost">
+          <option value="5">Any</option>
+          <option value="4">4 gold</option>
+          <option value="3">3 gold</option>
+          <option value="2">2 gold</option>
+          <option value="1">1 gold</option>
+        </select>
+      </label>
+    </div>
+    <fieldset>
+      <legend>Emblems you have</legend>
+      <select class="emblem" aria-label="First emblem"></select>
+      <select class="emblem" aria-label="Second emblem"></select>
+      <select class="emblem" aria-label="Third emblem"></select>
+    </fieldset>
+    <fieldset>
+      <legend>Champions you must keep</legend>
+      <select id="must" aria-label="Add a champion to keep"></select>
+      <span id="mustList"></span>
+    </fieldset>
+    <button type="submit" id="solve" class="primary">Find boards</button>
+    <span id="status" role="status"></span>
+  </form>
+
+  <section class="card" id="results" hidden>
+    <h2>Best boards</h2>
+    <div class="scroll"><table id="boards"></table></div>
+  </section>
+
+  <section class="card">
+    <h2>Where the data comes from</h2>
+    <p class="note" id="source"></p>
+  </section>
+
+  <script src="common.js"></script>
+  <script src="ladder.js"></script>
+</body>
+</html>

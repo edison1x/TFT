@@ -1,4 +1,4 @@
-cmake_minimum_required(VERSION 3.16)
+cmake_minimum_required(VERSION 3.24)
 project(TFTStats CXX)
 
 set(CMAKE_CXX_STANDARD 17)
@@ -29,8 +29,8 @@ FetchContent_MakeAvailable(httplib)
 # ---- Core library: shared by the program and the tests ----------------------
 add_library(tft_core STATIC
   src/comps.cpp src/config.cpp src/database.cpp src/demo.cpp src/http_client.cpp
-  src/json_output.cpp src/match_parser.cpp src/rate_limiter.cpp
-  src/riot_api.cpp src/server.cpp src/stats.cpp src/sync.cpp)
+  src/json_output.cpp src/ladder.cpp src/match_parser.cpp src/rate_limiter.cpp
+  src/riot_api.cpp src/server.cpp src/set_info.cpp src/stats.cpp src/sync.cpp)
 target_include_directories(tft_core PUBLIC src)
 target_include_directories(tft_core SYSTEM PUBLIC
   ${RAPIDJSON_INCLUDE} ${httplib_SOURCE_DIR})

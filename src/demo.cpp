@@ -1,6 +1,7 @@
 #include "demo.h"
 
 #include <algorithm>
+#include <map>
 #include <random>
 #include <string>
 #include <vector>
@@ -9,13 +10,21 @@ const char* const kDemoPuuid = "demo-player-0";
 
 namespace {
 
-struct DemoUnit { const char* name; const char* trait; };
-const DemoUnit kUnits[] = {
-    {"Jinx", "Sniper"}, {"Caitlyn", "Sniper"}, {"Ashe", "Sniper"}, {"Ezreal", "Sniper"},
-    {"Ahri", "Sorcerer"}, {"Lux", "Sorcerer"}, {"Annie", "Sorcerer"}, {"Veigar", "Sorcerer"},
-    {"Garen", "Bastion"}, {"Leona", "Bastion"}, {"Poppy", "Bastion"}, {"Braum", "Bastion"},
-    {"Yasuo", "Duelist"}, {"Fiora", "Duelist"}, {"Irelia", "Duelist"}, {"LeeSin", "Duelist"},
+// A made-up set: real champion names, but invented costs and traits.
+struct DemoUnit { const char* name; int cost; std::vector<const char*> traits; };
+const std::vector<DemoUnit> kUnits = {
+    {"Jinx", 4, {"Sniper", "Rebel"}},      {"Caitlyn", 1, {"Sniper", "Enforcer"}},
+    {"Ashe", 2, {"Sniper", "Frost"}},      {"Ezreal", 3, {"Sniper", "Scholar"}},
+    {"Senna", 5, {"Sniper", "Shadow"}},    {"Ahri", 4, {"Sorcerer", "Spirit"}},
+    {"Lux", 2, {"Sorcerer", "Scholar"}},   {"Annie", 1, {"Sorcerer", "Shadow"}},
+    {"Veigar", 3, {"Sorcerer", "Yordle"}}, {"Zoe", 5, {"Sorcerer", "Rebel", "Scholar"}},
+    {"Garen", 1, {"Bastion", "Royal"}},    {"Leona", 3, {"Bastion", "Rebel"}},
+    {"Poppy", 2, {"Bastion", "Yordle"}},   {"Braum", 4, {"Bastion", "Frost"}},
+    {"Taric", 5, {"Bastion", "Spirit", "Royal"}}, {"Yasuo", 4, {"Duelist", "Spirit"}},
+    {"Fiora", 2, {"Duelist", "Royal"}},    {"Irelia", 3, {"Duelist", "Enforcer"}},
+    {"Vi", 1, {"Duelist", "Enforcer"}},    {"Gwen", 5, {"Duelist", "Shadow", "Tailor"}},
 };
+const int kUnitsPerMainTrait = 5;  // Sniper, Sorcerer, Bastion, then Duelist
 const char* const kItems[] = {"InfinityEdge", "GuinsoosRageblade", "BlueBuff", "WarmogsArmor",
                               "BrambleVest", "Bloodthirster", "JeweledGauntlet", "LastWhisper"};
 
@@ -46,23 +55,27 @@ void addDemoMatches(Database& db, int count) {
 
             // Prefer units from one "main" trait, so that boards look like comps.
             const int main = below(4);
+            const int count = static_cast<int>(kUnits.size());
             std::vector<int> order;
-            for (int u = 0; u < 16; ++u) order.push_back(u);
-            for (int u = 15; u > 0; --u) std::swap(order[u], order[below(u + 1)]);
-            std::stable_partition(order.begin(), order.end(), [main](int u) { return u / 4 == main; });
-            int perTrait[4] = {0, 0, 0, 0};
+            for (int u = 0; u < count; ++u) order.push_back(u);
+            for (int u = count - 1; u > 0; --u) std::swap(order[u], order[below(u + 1)]);
+            std::stable_partition(order.begin(), order.end(),
+                                  [main](int u) { return u / kUnitsPerMainTrait == main; });
+            std::map<std::string, int> traitCount;
             for (int k = 0; k < p.level; ++k) {
-                const int u = order[k];
-                ++perTrait[u / 4];
-                Unit unit{std::string("DEMO_") + kUnits[u].name, 1 + below(3), {}};
+                const DemoUnit& champion = kUnits[order[k]];
+                for (const char* trait : champion.traits) ++traitCount[trait];
+                static const int rarity[] = {0, 1, 2, 4, 6};  // Riot's codes for 1 to 5 gold
+                Unit unit{std::string("DEMO_") + champion.name, 1 + below(3), {}, rarity[champion.cost - 1]};
                 for (int slot = k < 2 ? 3 : below(2); slot > 0; --slot)
                     unit.items.push_back(std::string("DEMO_Item_") + kItems[below(8)]);
                 p.units.push_back(unit);
             }
-            for (int t = 0; t < 4; ++t)
-                if (perTrait[t] > 0)
-                    p.traits.push_back({std::string("DEMO_") + kUnits[t * 4].trait, perTrait[t],
-                                        perTrait[t] / 2});
+            for (const auto& [trait, units] : traitCount) {
+                // Tailor belongs to one champion. The rest activate at 2 units, then 4.
+                const bool unique = trait == "Tailor";
+                p.traits.push_back({"DEMO_" + trait, units, unique ? 1 : std::min(units / 2, 2), unique ? 1 : 2});
+            }
 
             const double strength = p.level * 4 + below(20) + (seat == 0 ? 3 : 0) + (main == 0 ? 3 : 0);
             players.push_back({strength, p});

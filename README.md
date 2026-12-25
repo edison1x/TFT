@@ -14,6 +14,8 @@ After you finish a game, the program downloads it from the Riot API, stores it i
 - how your level, gold and damage compare with your opponents'
 - every player's final board in each match
 
+The **Trait Ladder** page finds the boards with the most active non-unique traits, given your emblems and the champions you want to keep.
+
 It only reads finished games. Nothing runs during a match.
 
 ## Setup (Windows)
@@ -58,6 +60,8 @@ Riot API -> riot_api -> match_parser -> database (SQLite) -> stats -> server -> 
 | `sync` | Work out which matches are missing and fetch them |
 | `stats` | All calculations, as pure functions |
 | `comps` | Group similar boards into comps |
+| `set_info` | Deduce each champion's traits from stored boards |
+| `ladder` | Find the board with the most active traits |
 | `json_output`, `server` | Serve the dashboard, on this computer only |
 | `demo` | Made-up matches for trying the dashboard |
 
@@ -69,6 +73,19 @@ Riot API -> riot_api -> match_parser -> database (SQLite) -> stats -> server -> 
 - **You against your lobbies:** the interval is for the mean of (your value − your opponents' average) over games.
 
 With many comps, traits, units and items, some will look good or bad by chance alone. None of these numbers show cause and effect.
+
+## Trait Ladder solver
+**The data.** Riot's match data doesn't say which traits a champion has, but each board lists its champions and how many units count towards each trait. `src/set_info.cpp` deduces the rest by constraint propagation:
+
+1. A champion's traits lie in the intersection of the trait lists of all boards it was on.
+2. If exactly k champions on a board could have a trait and its count is k (with no emblems), they all have it.
+3. If k champions on a board are known to have a trait and its count is k, no others there have it.
+
+This assumes that each champion counts once towards each of its traits, so unusual set mechanics can cause mistakes. The page lists any champion it is unsure about.
+
+**The search.** Choose at most k champions to maximise the number of non-unique active traits, then minimise the total cost. `src/ladder.cpp` finds a good board by local search, then uses branch and bound to prove that no board is better. If trait t still needs n(t) units, adding a champion c gains at most w(c) = Σ 1 / n(t) over its inactive traits, so the k largest w(c) bound the total gain. The tests compare the answers with trying every board on small random sets.
+
+It does not consider how strong a board is in combat.
 
 ## Tests
 ```bash

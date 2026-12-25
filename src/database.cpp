@@ -38,6 +38,7 @@ CREATE INDEX IF NOT EXISTS participants_by_player ON participants(puuid);
 CREATE TABLE IF NOT EXISTS units (
     match_id TEXT NOT NULL, puuid TEXT NOT NULL, position INTEGER NOT NULL,
     unit_id  TEXT NOT NULL, stars INTEGER NOT NULL,
+    rarity INTEGER NOT NULL DEFAULT -1,
     PRIMARY KEY (match_id, puuid, position)
 );
 CREATE TABLE IF NOT EXISTS unit_items (
@@ -48,6 +49,7 @@ CREATE TABLE IF NOT EXISTS unit_items (
 CREATE TABLE IF NOT EXISTS traits (
     match_id TEXT NOT NULL, puuid TEXT NOT NULL, trait_id TEXT NOT NULL,
     num_units INTEGER NOT NULL, style INTEGER NOT NULL,
+    tier_total INTEGER NOT NULL DEFAULT 0,
     PRIMARY KEY (match_id, puuid, trait_id)
 );
 )sql";
@@ -121,6 +123,8 @@ Database::Database(const std::string& path) {
     sqlite3_busy_timeout(db_, 5000);  // wait if another copy of the program is writing
     try {
         execute(kSchema);
+        addColumnIfMissing("units", "rarity", "INTEGER NOT NULL DEFAULT -1");
+        addColumnIfMissing("traits", "tier_total", "INTEGER NOT NULL DEFAULT 0");
     } catch (...) {
         sqlite3_close(db_);  // the destructor does not run if a constructor throws
         throw;
@@ -132,6 +136,15 @@ Database::~Database() { sqlite3_close(db_); }
 void Database::execute(const char* sql) {
     if (sqlite3_exec(db_, sql, nullptr, nullptr, nullptr) != SQLITE_OK)
         throw std::runtime_error(std::string("Database error: ") + sqlite3_errmsg(db_));
+}
+
+void Database::addColumnIfMissing(const std::string& table, const std::string& column,
+                                  const std::string& type) {
+    {
+        Statement find(db_, "SELECT 1 FROM pragma_table_info(?) WHERE name = ?");
+        if (find.bind(table).bind(column).step()) return;
+    }
+    execute(("ALTER TABLE " + table + " ADD COLUMN " + column + " " + type).c_str());
 }
 
 bool Database::hasMatch(const std::string& matchId) {
@@ -152,9 +165,9 @@ void Database::saveMatch(const Match& match) {
         const bool isNew = sqlite3_changes(db_) > 0;
 
         Statement player(db_, "INSERT INTO participants VALUES (?,?,?,?,?,?,?,?,?,?)");
-        Statement unit(db_, "INSERT INTO units VALUES (?,?,?,?,?)");
+        Statement unit(db_, "INSERT INTO units VALUES (?,?,?,?,?,?)");
         Statement item(db_, "INSERT INTO unit_items VALUES (?,?,?,?,?)");
-        Statement trait(db_, "INSERT OR IGNORE INTO traits VALUES (?,?,?,?,?)");
+        Statement trait(db_, "INSERT OR IGNORE INTO traits VALUES (?,?,?,?,?,?)");
         if (isNew) {
             for (const Participant& p : match.participants) {
                 player.bind(match.id).bind(p.puuid).bind(p.name).bind(p.placement).bind(p.level)
@@ -162,12 +175,13 @@ void Database::saveMatch(const Match& match) {
                       .bind(p.timeEliminated).bind(p.totalDamage).run();
                 for (int i = 0; i < static_cast<int>(p.units.size()); ++i) {
                     const Unit& u = p.units[i];
-                    unit.bind(match.id).bind(p.puuid).bind(i).bind(u.id).bind(u.stars).run();
+                    unit.bind(match.id).bind(p.puuid).bind(i).bind(u.id).bind(u.stars).bind(u.rarity).run();
                     for (int slot = 0; slot < static_cast<int>(u.items.size()); ++slot)
                         item.bind(match.id).bind(p.puuid).bind(i).bind(slot).bind(u.items[slot]).run();
                 }
                 for (const Trait& t : p.traits)
-                    trait.bind(match.id).bind(p.puuid).bind(t.id).bind(t.numUnits).bind(t.style).run();
+                    trait.bind(match.id).bind(p.puuid).bind(t.id).bind(t.numUnits).bind(t.style)
+                         .bind(t.tierTotal).run();
             }
         }
         execute("COMMIT");
@@ -225,23 +239,23 @@ std::vector<Match> Database::loadMatches(const std::string& puuid) {
     };
 
     // One row per item; a unit without items gives one row with a NULL item.
-    Statement u(db_, ("SELECT match_id, puuid, position, unit_id, stars, item_id"
+    Statement u(db_, ("SELECT match_id, puuid, position, unit_id, stars, item_id, rarity"
                       " FROM units LEFT JOIN unit_items USING (match_id, puuid, position)" +
                       mine + "ORDER BY match_id, puuid, position, slot").c_str());
     u.bind(puuid);
     while (u.step()) {
         Participant& player = owner(u.text(0), u.text(1));
         if (u.number(2) == static_cast<int>(player.units.size()))
-            player.units.push_back({u.text(3), u.number(4), {}});
+            player.units.push_back({u.text(3), u.number(4), {}, u.number(6)});
         const std::string item = u.text(5);
         if (!item.empty()) player.units.back().items.push_back(item);
     }
 
-    Statement t(db_, ("SELECT match_id, puuid, trait_id, num_units, style FROM traits" + mine +
+    Statement t(db_, ("SELECT match_id, puuid, trait_id, num_units, style, tier_total FROM traits" + mine +
                       "ORDER BY match_id, puuid, style DESC, num_units DESC, trait_id").c_str());
     t.bind(puuid);
     while (t.step())
-        owner(t.text(0), t.text(1)).traits.push_back({t.text(2), t.number(3), t.number(4)});
+        owner(t.text(0), t.text(1)).traits.push_back({t.text(2), t.number(3), t.number(4), t.number(5)});
     return matches;
 }
 

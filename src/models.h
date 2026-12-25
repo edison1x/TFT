@@ -13,6 +13,7 @@ struct Unit {
     std::string id;                  ///< Riot's name, e.g. "TFT13_Jinx"
     int stars = 1;                   ///< star level (Riot calls this "tier")
     std::vector<std::string> items;  ///< e.g. "TFT_Item_InfinityEdge"
+    int rarity = -1;                 ///< Riot's cost code, or -1 if unknown
 };
 
 /** One trait on a player's final board. */
@@ -20,6 +21,7 @@ struct Trait {
     std::string id;
     int numUnits = 0;
     int style = 0;  ///< 0 = inactive, then bronze, silver, ... upwards
+    int tierTotal = 0;  ///< number of tiers the trait has, or 0 if unknown
 };
 
 /** The result of one player in one match. */

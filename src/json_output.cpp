@@ -30,7 +30,8 @@ void writeEstimate(Writer& w, const char* key, const Estimate& e) {
     w.EndObject();
 }
 
-void writeIntegers(Writer& w, const char* key, const std::set<int>& values) {
+template <typename Container>
+void writeIntegers(Writer& w, const char* key, const Container& values) {
     w.Key(key);
     w.StartArray();
     for (int v : values) w.Int(v);
@@ -201,6 +202,57 @@ std::string matchJson(const Match& match, const std::string& puuid) {
     }
     w.EndArray();
     w.EndObject();
+    return buffer.GetString();
+}
+
+std::string setJson(const SetInfo& set, const std::vector<int>& availableSets) {
+    rapidjson::StringBuffer buffer;
+    Writer w(buffer);
+    w.StartObject();
+    field(w, "set", set.setNumber);
+    field(w, "boards", set.boards);
+    writeIntegers(w, "sets", availableSets);
+    w.Key("traits");
+    w.StartArray();
+    for (const TraitInfo& t : set.traits) {
+        w.StartObject();
+        field(w, "id", t.id);
+        field(w, "activation", t.activation);
+        field(w, "unique", t.unique);
+        w.EndObject();
+    }
+    w.EndArray();
+    w.Key("champions");
+    w.StartArray();
+    for (const ChampionInfo& c : set.champions) {
+        w.StartObject();
+        field(w, "id", c.id);
+        field(w, "cost", c.cost);
+        field(w, "boards", c.boards);
+        field(w, "certain", c.certain);
+        writeIntegers(w, "traits", c.traits);
+        w.EndObject();
+    }
+    w.EndArray();
+    w.EndObject();
+    return buffer.GetString();
+}
+
+std::string ladderJson(const std::vector<LadderBoard>& boards) {
+    rapidjson::StringBuffer buffer;
+    Writer w(buffer);
+    w.StartArray();
+    for (const LadderBoard& b : boards) {
+        w.StartObject();
+        field(w, "size", b.size);
+        field(w, "cost", b.cost);
+        field(w, "traitsProven", b.traitsProven);
+        field(w, "costProven", b.costProven);
+        writeIntegers(w, "champions", b.champions);
+        writeIntegers(w, "traits", b.activeTraits);
+        w.EndObject();
+    }
+    w.EndArray();
     return buffer.GetString();
 }
 

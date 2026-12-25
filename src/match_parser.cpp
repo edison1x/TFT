@@ -69,6 +69,7 @@ Participant parseParticipant(const Value& json) {
         Unit unit;
         unit.id = requireString(unitJson, "character_id");
         unit.stars = requireInt(unitJson, "tier");
+        if (unitJson.HasMember("rarity")) unit.rarity = requireInt(unitJson, "rarity");
         auto items = unitJson.FindMember("itemNames");  // absent in some old matches
         if (items != unitJson.MemberEnd() && items->value.IsArray())
             for (const Value& item : items->value.GetArray())
@@ -80,6 +81,7 @@ Participant parseParticipant(const Value& json) {
         trait.id = requireString(traitJson, "name");
         trait.numUnits = requireInt(traitJson, "num_units");
         trait.style = requireInt(traitJson, "style");
+        if (traitJson.HasMember("tier_total")) trait.tierTotal = requireInt(traitJson, "tier_total");
         p.traits.push_back(trait);
     }
     return p;

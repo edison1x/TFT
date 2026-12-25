@@ -1,9 +1,13 @@
 #include "server.h"
 
+#include <algorithm>
+#include <chrono>
 #include <cstdlib>
 #include <iostream>
 #include <memory>
 #include <mutex>
+#include <set>
+#include <sstream>
 #include <stdexcept>
 
 #include <httplib.h>
@@ -16,10 +20,28 @@ namespace {
 
 const char* const kJson = "application/json";
 const int kRefreshMatches = 50;  // how far back the Refresh button looks
+const int kMaxLevel = 12;        // largest board the Trait Ladder page offers
+const std::chrono::milliseconds kSolverTime{5000};
 
 /** Reads a whole-number query parameter; 0 if it is missing or not a number. */
 int intParam(const httplib::Request& request, const char* name) {
     return std::atoi(request.get_param_value(name).c_str());
+}
+
+/** Reads a comma-separated list of whole numbers, e.g. "3,1,4". */
+std::vector<int> listParam(const httplib::Request& request, const char* name) {
+    std::vector<int> values;
+    std::stringstream text(request.get_param_value(name));
+    for (std::string part; std::getline(text, part, ',');) values.push_back(std::atoi(part.c_str()));
+    return values;
+}
+
+/** Deduces the requested set, or the newest one if none was requested. */
+SetInfo requestedSet(const httplib::Request& request, const std::vector<Match>& matches) {
+    int number = intParam(request, "set");
+    if (number == 0)
+        for (const Match& m : matches) number = std::max(number, m.setNumber);
+    return deduceSet(matches, number);
 }
 
 void sendError(httplib::Response& response, int status, const std::string& message) {
@@ -60,6 +82,29 @@ void runServer(Database& db, const ServerOptions& options) {
             return;
         }
         sendError(response, 404, "No such match.");
+    });
+
+    server.Get("/api/set", [&](const httplib::Request& request, httplib::Response& response) {
+        const std::vector<Match> matches = db.loadMatches(puuid());
+        std::set<int> sets;
+        for (const Match& m : matches) sets.insert(m.setNumber);
+        response.set_content(setJson(requestedSet(request, matches), {sets.begin(), sets.end()}), kJson);
+    });
+
+    server.Get("/api/ladder", [&](const httplib::Request& request, httplib::Response& response) {
+        LadderQuery query;
+        query.maxChampions = intParam(request, "level");
+        query.maxCost = intParam(request, "maxCost");
+        query.mustInclude = listParam(request, "must");
+        query.emblems = listParam(request, "emblems");
+        if (query.maxChampions < 1 || query.maxChampions > kMaxLevel)
+            return sendError(response, 400, "The number of champions must be from 1 to 12.");
+        const SetInfo set = requestedSet(request, db.loadMatches(puuid()));
+        try {
+            response.set_content(ladderJson(solveLadder(set, query, kSolverTime)), kJson);
+        } catch (const std::invalid_argument& error) {
+            sendError(response, 400, error.what());
+        }
     });
 
     server.Post("/api/sync", [&](const httplib::Request&, httplib::Response& response) {

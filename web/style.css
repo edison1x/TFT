@@ -40,6 +40,22 @@ button:disabled { opacity: .5; cursor: default; }
 button[aria-pressed="true"] { background: var(--ink); color: var(--surface); border-color: var(--ink); }
 :focus-visible { outline: 2px solid var(--series); outline-offset: 2px; }
 
+nav { display: flex; gap: 20px; margin-bottom: 20px; }
+nav a { color: var(--ink-2); }
+nav a[aria-current] { color: var(--ink); font-weight: 600; text-decoration: none; }
+input { width: 72px; margin-left: 6px; padding: 6px 8px; border: 1px solid var(--axis); border-radius: 6px; background: var(--surface); color: var(--ink); font: inherit; font-size: 15px; }
+.fields { display: flex; flex-wrap: wrap; gap: 12px 20px; }
+fieldset { display: flex; flex-wrap: wrap; gap: 8px; margin: 16px 0; padding: 0; border: 0; }
+fieldset select { margin: 0; max-width: 100%; }
+legend { padding: 0 0 4px; color: var(--ink-2); font-size: 14px; }
+#mustList { display: contents; }
+.primary { margin-right: 12px; background: var(--ink); border-color: var(--ink); color: var(--surface); }
+form.card { margin-top: 20px; }
+#boards { min-width: 640px; }
+#boards td { vertical-align: top; }
+#boards th:nth-child(4), #boards td:nth-child(4) { padding-left: 24px; text-align: left; white-space: normal; }
+#boards small { display: block; color: var(--ink-2); font-size: 14px; }
+
 .card { margin-bottom: 16px; padding: 20px; background: var(--surface); border: 1px solid var(--border); border-radius: 8px; }
 main { transition: opacity .15s; }
 main.loading { opacity: .5; }
