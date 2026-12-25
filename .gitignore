@@ -1,0 +1,11 @@
+# Build output
+/build*/
+*.exe
+
+# Private: holds your Riot API key
+/config.json
+
+# Local match database
+*.db
+*.db-wal
+*.db-shm

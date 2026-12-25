@@ -2,16 +2,17 @@
   "version": "0.2.0",
   "configurations": [
     {
-      "name": "C/C++ Runner: Debug Session",
+      "name": "Dashboard (demo data)",
       "type": "cppdbg",
       "request": "launch",
-      "args": [],
-      "stopAtEntry": false,
+      "preLaunchTask": "Build",
+      "program": "${workspaceFolder}/build/tft.exe",
+      "args": ["serve", "--demo"],
+      "cwd": "${workspaceFolder}",
+      "environment": [{ "name": "PATH", "value": "C:/msys64/mingw64/bin;${env:PATH}" }],
       "externalConsole": true,
-      "cwd": "d:/Git/TFT",
-      "program": "d:/Git/TFT/build/Debug/outDebug",
       "MIMode": "gdb",
-      "miDebuggerPath": "gdb",
+      "miDebuggerPath": "C:/msys64/mingw64/bin/gdb.exe",
       "setupCommands": [
         {
           "description": "Enable pretty-printing for gdb",

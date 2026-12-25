@@ -1,0 +1,86 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>TFT Stats</title>
+  <link rel="icon" href="data:,">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <header>
+    <div>
+      <h1 id="player">TFT Stats</h1>
+      <p id="demo" class="badge" hidden>Demo: made-up data</p>
+    </div>
+    <div class="sync">
+      <span id="status" role="status"></span>
+      <button id="refresh" type="button">Refresh matches</button>
+    </div>
+  </header>
+
+  <!-- One row of filters; every number below uses the same selection. -->
+  <form id="filters" class="filters">
+    <label>Matches
+      <select id="last">
+        <option value="0">All</option>
+        <option value="20">Last 20</option>
+        <option value="50">Last 50</option>
+        <option value="100">Last 100</option>
+      </select>
+    </label>
+    <label>Mode <select id="queue"></select></label>
+    <label>Set <select id="set"></select></label>
+  </form>
+
+  <p id="empty" class="card" hidden></p>
+
+  <main id="content" hidden>
+    <section class="tiles" id="tiles" aria-label="Summary"></section>
+
+    <div class="charts">
+      <section class="card">
+        <h2>Placements</h2>
+        <p class="note">Number of games finished in each place</p>
+        <div id="histogram" class="chart"></div>
+      </section>
+      <section class="card">
+        <h2>Placement over time</h2>
+        <p class="legend"><span class="key dot"></span>One game
+          <span class="key line"></span>Average of the last 10 games</p>
+        <div id="trend" class="chart"></div>
+      </section>
+    </div>
+
+    <section class="card">
+      <h2>You against your lobbies</h2>
+      <p class="note">Your value minus the average of your opponents in the same game, averaged over games.
+        These are associations, not causes: for example, surviving longer also gives more time to level up.</p>
+      <div class="scroll"><table id="lobby"></table></div>
+    </section>
+
+    <section class="card">
+      <h2>What you play</h2>
+      <div class="tabs" id="tabs">
+        <button type="button" data-group="traits" aria-pressed="true">Traits</button>
+        <button type="button" data-group="units" aria-pressed="false">Units</button>
+        <button type="button" data-group="items" aria-pressed="false">Items</button>
+      </div>
+      <p class="note">Adjusted placement pulls small samples towards your overall average, as if you had played
+        10 extra games at that average. It is the fairer column to rank by. Lower is better.</p>
+      <div class="scroll"><table id="groups"></table></div>
+      <button id="more" type="button" hidden></button>
+    </section>
+
+    <section class="card">
+      <h2>Match history</h2>
+      <p class="note">Select a match to see every final board.</p>
+      <div id="history"></div>
+      <button id="older" type="button" hidden>Show older matches</button>
+    </section>
+  </main>
+
+  <div id="tooltip" hidden></div>
+  <script src="app.js"></script>
+</body>
+</html>

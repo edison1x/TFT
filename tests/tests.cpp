@@ -1,0 +1,172 @@
+/**
+ * @file tests.cpp
+ * Unit tests. Expected values were worked out by hand or from standard tables.
+ */
+#include <cmath>
+#include <functional>
+#include <iostream>
+#include <string>
+
+#include "database.h"
+#include "demo.h"
+#include "match_parser.h"
+#include "rate_limiter.h"
+#include "stats.h"
+
+using namespace std::chrono_literals;
+
+static int failures = 0;
+
+/** Reports a failed condition but carries on, so one run shows every failure. */
+#define CHECK(condition)                                                          \
+    do {                                                                          \
+        if (!(condition)) {                                                       \
+            std::cerr << "FAILED line " << __LINE__ << ": " << #condition << '\n'; \
+            ++failures;                                                           \
+        }                                                                         \
+    } while (false)
+
+static bool near(double a, double b, double tolerance = 1e-3) { return std::abs(a - b) < tolerance; }
+
+/** A two-player match in Riot's format. The second player has two of one unit. */
+static const char* const kMatchJson = R"({
+ "metadata": {"match_id": "EUW1_1"},
+ "info": {"game_datetime": 1700000000123, "game_length": 2000.5, "queue_id": 1100,
+  "tft_set_number": 15, "participants": [
+   {"puuid": "me", "placement": 1, "level": 9, "gold_left": 3, "players_eliminated": 2,
+    "last_round": 38, "time_eliminated": 2000.5, "total_damage_to_players": 120,
+    "riotIdGameName": "A'; DROP TABLE matches;--", "riotIdTagline": "EUW",
+    "units": [{"character_id": "TFT15_Jinx", "tier": 2, "itemNames": ["X", "X", "Y"]},
+              {"character_id": "TFT15_Ahri", "tier": 1, "itemNames": []}],
+    "traits": [{"name": "Sniper", "num_units": 4, "style": 2},
+               {"name": "Mage", "num_units": 1, "style": 0}]},
+   {"puuid": "other", "placement": 2, "level": 8, "gold_left": 0, "players_eliminated": 1,
+    "last_round": 37, "time_eliminated": 1980, "total_damage_to_players": 90,
+    "units": [{"character_id": "TFT15_Jinx", "tier": 1}, {"character_id": "TFT15_Jinx", "tier": 3}],
+    "traits": []}]}})";
+
+static void testParser() {
+    const Match m = parseMatch(kMatchJson);
+    CHECK(m.id == "EUW1_1" && m.playedAt == 1700000000123 && m.setNumber == 15);
+    CHECK(m.participants.size() == 2);
+    const Participant* me = m.find("me");
+    CHECK(me && me->placement == 1 && me->units[0].items.size() == 3);
+    CHECK(m.find("nobody") == nullptr);
+
+    for (const char* bad : {"", "[]", "{}", "{\"metadata\":{\"match_id\":5}}"}) {
+        bool threw = false;
+        try { parseMatch(bad); } catch (const MatchParseError&) { threw = true; }
+        CHECK(threw);
+    }
+
+    // Several bots may share one id; they must come out distinct.
+    std::string bots = kMatchJson;
+    bots.replace(bots.find("\"other\""), 7, "\"me\"");
+    const Match b = parseMatch(bots);
+    CHECK(b.participants[0].puuid == "me" && b.participants[1].puuid == "me-2");
+}
+
+static void testDatabase() {
+    Database db(":memory:");
+    const Match m = parseMatch(kMatchJson);
+    CHECK(!db.hasMatch(m.id));
+    db.saveMatch(m);
+    db.saveMatch(m);  // saving twice must not duplicate anything
+    CHECK(db.hasMatch(m.id));
+
+    const auto loaded = db.loadMatches("me");
+    CHECK(loaded.size() == 1);
+    CHECK(loaded[0].playedAt == m.playedAt && loaded[0].participants.size() == 2);
+    const Participant* me = loaded[0].find("me");
+    CHECK(me && me->name == "A'; DROP TABLE matches;--#EUW" && me->totalDamage == 120);
+    CHECK(me && me->units.size() == 2 && me->units[1].id == "TFT15_Ahri" && me->units[1].items.empty());
+    CHECK(me && (me->units[0].items == std::vector<std::string>{"X", "X", "Y"}));
+    CHECK(me && me->traits.size() == 2);
+    const Participant* other = loaded[0].find("other");
+    CHECK(other && other->units.size() == 2 && other->units[1].stars == 3);
+    CHECK(db.loadMatches("nobody").empty());
+
+    db.savePuuid("Name#EUW", "abc");
+    CHECK(db.findPuuid("name#euw") == "abc");  // Riot IDs ignore case
+    CHECK(db.findPuuid("x").empty());
+}
+
+static void testIntervals() {
+    CHECK(!meanInterval({}).hasInterval && !meanInterval({3}).hasInterval);
+    // Values 1..5: mean 3, s² = 2.5, standard error √0.5, t(4) = 2.776.
+    const Estimate e = meanInterval({1, 2, 3, 4, 5});
+    CHECK(near(e.mean, 3) && near(e.high - 3, 2.776 * std::sqrt(0.5)) && near(3 - e.low, e.high - 3));
+    // df = 99: from tables, t = 1.984. With 50 zeros and 50 twos, s = √(100/99).
+    std::vector<double> many(100, 0.0);
+    for (int i = 0; i < 50; ++i) many[i] = 2;
+    CHECK(near(meanInterval(many).high - 1, 1.984 * std::sqrt(100.0 / 99) / 10));
+    // Wilson interval for 5 out of 10 is (0.2366, 0.7634).
+    const Estimate p = proportionInterval(5, 10);
+    CHECK(near(p.low, 0.2366) && near(p.high, 0.7634));
+    CHECK(proportionInterval(0, 5).low == 0 && proportionInterval(0, 5).high > 0.3);
+    CHECK(!proportionInterval(0, 0).hasInterval);
+    CHECK(near(shrunkMean(2, 2, 4.5), (45.0 + 2) / 12));
+}
+
+static void testStats() {
+    const std::vector<Match> one{parseMatch(kMatchJson)};
+    const Overview o = computeOverview(one, "me");
+    CHECK(o.placement.n == 1 && o.placementCounts[0] == 1 && near(o.winRate.mean, 1));
+
+    const auto units = computeGroups(one, "me", GroupBy::Unit);
+    CHECK(units.size() == 2);
+    // The opponent's two Jinxes are on one board, so they count once.
+    CHECK(units[1].id == "TFT15_Jinx" && units[1].games == 1 && units[1].opponentBoards == 1);
+    CHECK(near(units[1].opponentPlacement, 2));
+    CHECK(computeGroups(one, "me", GroupBy::Item)[0].games == 1);   // duplicate item X
+    CHECK(computeGroups(one, "me", GroupBy::Trait).size() == 1);    // Mage is inactive
+    CHECK(near(compareWithLobby(one, "me")[0].difference.mean, 1)); // level 9 against 8
+
+    CHECK(computeOverview({}, "me").placement.n == 0);
+    CHECK(computeGroups({}, "me", GroupBy::Unit).empty());
+    CHECK(roundName(1) == "1-1" && roundName(4) == "1-4" && roundName(5) == "2-1");
+    CHECK(roundName(11) == "2-7" && roundName(12) == "3-1");
+}
+
+static void testFilterAndDemo() {
+    Database db(":memory:");
+    addDemoMatches(db, 30);
+    const auto all = db.loadMatches(kDemoPuuid);
+    CHECK(all.size() == 30);
+    CHECK(applyFilter(all, {0, 14, 0}).size() == 10);
+    CHECK(applyFilter(all, {0, 99, 0}).empty());
+    const auto last5 = applyFilter(all, {0, 0, 5});
+    CHECK(last5.size() == 5 && last5.back().id == all.back().id);
+    CHECK(applyFilter(all, {0, 0, 1000}).size() == 30);
+}
+
+static void testRateLimiter() {
+    // A made-up clock, so the test does not have to sleep.
+    RateLimiter limiter({{2, 1s}, {3, 10s}});
+    const RateLimiter::Clock::time_point t0{};
+    CHECK(limiter.waitTime(t0) == 0s);
+    limiter.record(t0);
+    limiter.record(t0);
+    CHECK(limiter.waitTime(t0) == 1s);       // two already sent this second
+    CHECK(limiter.waitTime(t0 + 1s) == 0s);
+    limiter.record(t0 + 1s);
+    CHECK(limiter.waitTime(t0 + 2s) == 8s);  // three already sent in ten seconds
+    CHECK(limiter.waitTime(t0 + 10s) == 0s);
+}
+
+int main() {
+    const std::pair<const char*, std::function<void()>> tests[] = {
+        {"parser", testParser}, {"database", testDatabase}, {"intervals", testIntervals},
+        {"stats", testStats}, {"filter and demo", testFilterAndDemo}, {"rate limiter", testRateLimiter}};
+    for (const auto& [name, test] : tests) {
+        std::cout << "Testing " << name << '\n';
+        try {
+            test();
+        } catch (const std::exception& error) {
+            std::cerr << "FAILED with exception: " << error.what() << '\n';
+            ++failures;
+        }
+    }
+    std::cout << (failures == 0 ? "All tests passed\n" : "Some tests failed\n");
+    return failures == 0 ? 0 : 1;
+}
