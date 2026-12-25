@@ -63,6 +63,11 @@ th, td { padding: 8px 12px 8px 0; border-bottom: 1px solid var(--grid); text-ali
 th:first-child, td:first-child { text-align: left; }
 th { color: var(--ink-2); font-size: 14px; font-weight: 500; }
 th button { padding: 0; border: 0; background: none; color: inherit; font-size: inherit; text-decoration: underline; text-underline-offset: 3px; }
+#comps td:first-child { white-space: normal; min-width: 220px; }
+#comps small { display: block; color: var(--ink-2); font-size: 14px; }
+.link { padding: 0; border: 0; background: none; text-align: left; text-decoration: underline; text-underline-offset: 3px; }
+#oneoffs { margin-top: 12px; }
+#compFilter { margin-top: 8px; }
 th[aria-sort] button { color: var(--ink); font-weight: 600; }
 .tabs { display: flex; gap: 8px; margin: 8px 0; }
 #more, #older { margin-top: 12px; }

@@ -5,8 +5,11 @@
 #include <cmath>
 #include <functional>
 #include <iostream>
+#include <random>
+#include <set>
 #include <string>
 
+#include "comps.h"
 #include "database.h"
 #include "demo.h"
 #include "match_parser.h"
@@ -128,6 +131,90 @@ static void testStats() {
     CHECK(roundName(11) == "2-7" && roundName(12) == "3-1");
 }
 
+/** @return the mean similarity between two groups, straight from the definition. */
+static double groupSimilarity(const std::vector<Board>& boards, const std::vector<int>& a,
+                              const std::vector<int>& b) {
+    double sum = 0;
+    for (int i : a)
+        for (int j : b) sum += jaccard(boards[i], boards[j]);
+    return sum / static_cast<double>(a.size() * b.size());
+}
+
+static void testClustering() {
+    using Groups = std::vector<std::vector<int>>;
+    CHECK(near(jaccard({1, 2, 3}, {2, 3, 4}), 0.5) && jaccard({1}, {2}) == 0 && jaccard({}, {}) == 0);
+    CHECK(clusterBoards({}).empty());
+    CHECK((clusterBoards({{1}}) == Groups{{0}}));
+    CHECK((clusterBoards({{1, 2, 3}, {7, 8, 9}, {1, 2, 4}, {7, 8}}) == Groups{{0, 2}, {1, 3}}));
+    CHECK((clusterBoards({{1}, {1}, {1}, {1}}) == Groups{{0, 1, 2, 3}}));  // all tied
+    CHECK((clusterBoards({{1}, {2}, {3}}) == Groups{{0}, {1}, {2}}));      // nothing alike
+    // s(0,1) = s(1,2) = 1/2 but s(0,2) = 1/5, so {0,1} and 2 have mean 0.35 < 0.4:
+    // a chain of similar boards is not enough to join them all.
+    CHECK((clusterBoards({{1, 2, 3}, {2, 3, 4}, {3, 4, 5}}).size() == 2));
+
+    // Random boards: the result must be a partition in which no two groups are
+    // still similar enough to merge.
+    std::mt19937 rng(1);
+    for (int trial = 0; trial < 200; ++trial) {
+        std::vector<Board> boards;
+        for (int i = 0; i < 40; ++i) {
+            std::set<int> units;
+            while (units.size() < 5) units.insert(static_cast<int>(rng() % 12));
+            boards.emplace_back(units.begin(), units.end());
+        }
+        const Groups groups = clusterBoards(boards);
+        std::set<int> seen;
+        std::size_t total = 0;
+        bool separated = true;
+        for (std::size_t a = 0; a < groups.size(); ++a) {
+            seen.insert(groups[a].begin(), groups[a].end());
+            total += groups[a].size();
+            for (std::size_t b = 0; b < a; ++b)
+                if (groupSimilarity(boards, groups[a], groups[b]) >= kThreshold + 1e-9) separated = false;
+        }
+        CHECK(seen.size() == 40 && total == 40);
+        CHECK(separated);
+    }
+}
+
+static void testComps() {
+    // Three matches: A twice (placing 1 and 4), then an unrelated board B (8).
+    auto unit = [](const char* id, int items) {
+        return Unit{id, 1, std::vector<std::string>(static_cast<std::size_t>(items), "I")};
+    };
+    auto player = [](const char* id, int placement, std::vector<Unit> units, std::vector<Trait> traits) {
+        Participant p;
+        p.puuid = id;
+        p.placement = placement;
+        p.units = std::move(units);
+        p.traits = std::move(traits);
+        return p;
+    };
+    auto match = [](const char* id, std::vector<Participant> players) {
+        Match m;
+        m.id = id;
+        m.participants = std::move(players);
+        return m;
+    };
+    const std::vector<Match> matches{
+        match("1", {player("me", 1, {unit("Jinx", 3), unit("Ashe", 1), unit("Lux", 0)}, {{"Sniper", 2, 1}, {"Mage", 1, 0}}),
+                    player("x", 2, {unit("Jinx", 0), unit("Ashe", 0)}, {})}),
+        match("2", {player("me", 4, {unit("Jinx", 2), unit("Ashe", 0), unit("Zed", 0)}, {{"Sniper", 2, 1}}),
+                    player("x", 1, {unit("Garen", 0)}, {})}),
+        match("3", {player("me", 8, {unit("Ahri", 0), unit("Annie", 0)}, {})}),
+        match("4", {player("me", 7, {}, {})})};  // an empty board is ignored
+    const auto comps = computeComps(matches, "me");
+    CHECK(comps.size() == 2);
+    CHECK(comps[0].trait == "Sniper" && comps[0].carry == "Jinx");
+    CHECK((comps[0].core == std::vector<std::string>{"Ashe", "Jinx"}));  // Lux, Zed: only 50%
+    CHECK((comps[0].matchIds == std::vector<std::string>{"1", "2"}));
+    CHECK(comps[0].stats.games == 2 && near(comps[0].stats.avgPlacement, 2.5));
+    CHECK(near(comps[0].stats.adjustedPlacement, (10 * 5.0 + 5) / 12));  // overall mean is 5
+    CHECK(comps[0].stats.opponentBoards == 1 && near(comps[0].stats.opponentPlacement, 2));
+    CHECK(comps[1].trait.empty() && comps[1].carry.empty() && comps[1].stats.opponentBoards == 0);
+    CHECK(computeComps({}, "me").empty());
+}
+
 static void testFilterAndDemo() {
     Database db(":memory:");
     addDemoMatches(db, 30);
@@ -157,7 +244,7 @@ static void testRateLimiter() {
 int main() {
     const std::pair<const char*, std::function<void()>> tests[] = {
         {"parser", testParser}, {"database", testDatabase}, {"intervals", testIntervals},
-        {"stats", testStats}, {"filter and demo", testFilterAndDemo}, {"rate limiter", testRateLimiter}};
+        {"stats", testStats}, {"clustering", testClustering}, {"comps", testComps}, {"filter and demo", testFilterAndDemo}, {"rate limiter", testRateLimiter}};
     for (const auto& [name, test] : tests) {
         std::cout << "Testing " << name << '\n';
         try {

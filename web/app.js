@@ -10,7 +10,7 @@ const TABLE_ROWS = 12;   // rows shown before "Show all"
 const PAGE = 20;         // matches shown at a time
 
 const $ = (id) => document.getElementById(id);
-const state = { data: null, group: "traits", sort: "games", showAll: false, shown: PAGE, request: 0 };
+const state = { data: null, group: "traits", sort: "games", showAll: false, shown: PAGE, comp: null, request: 0 };
 
 // ---- Helpers ----------------------------------------------------------------
 
@@ -186,6 +186,32 @@ function drawLobby(rows) {
     el("tbody", {}, ...body));
 }
 
+const compName = (c) => [c.trait, c.carry].filter(Boolean).map(prettyName).join(" ") || "No main trait";
+const opponents = (g) => g.opponentBoards ? `${g.opponentAvg.toFixed(2)} (${g.opponentBoards})` : "\u2013";
+
+function drawComps(comps) {
+  const repeated = comps.filter((c) => c.games > 1);
+  const oneOffs = comps.length - repeated.length;
+  const body = repeated.map((c) => {
+    const button = el("button", { type: "button", className: "link", textContent: compName(c) });
+    button.addEventListener("click", () => {
+      state.comp = c;
+      state.shown = PAGE;
+      drawHistory();
+      $("historyTitle").scrollIntoView();
+      $("historyTitle").focus({ preventScroll: true });
+    });
+    const name = el("td", {}, button, el("small", { textContent: c.core.map(prettyName).join(", ") }));
+    return row("td", [name, c.games, c.avg.toFixed(2), c.adjusted.toFixed(2), percent(c.top4), opponents(c)]);
+  });
+  $("comps").hidden = !repeated.length;
+  $("comps").replaceChildren(
+    el("thead", {}, row("th", ["Comp", "Games", "Average", "Adjusted", "Top 4", "Opponents' average"])),
+    el("tbody", {}, ...body));
+  $("oneoffs").hidden = !oneOffs;
+  $("oneoffs").textContent = `${oneOffs} ${oneOffs === 1 ? "board was" : "boards were"} not similar enough to any other group.`;
+}
+
 const COLUMNS = [
   { key: "id", label: "Name", show: (g) => prettyName(g.id) },
   { key: "games", label: "Games", show: (g) => g.games, descending: true },
@@ -193,7 +219,7 @@ const COLUMNS = [
   { key: "adjusted", label: "Adjusted", show: (g) => g.adjusted.toFixed(2) },
   { key: "top4", label: "Top 4", show: (g) => percent(g.top4), descending: true },
   { key: "opponentAvg", label: "Opponents' average",
-    show: (g) => g.opponentBoards ? `${g.opponentAvg.toFixed(2)} (${g.opponentBoards})` : "\u2013" },
+    show: opponents },
 ];
 
 function drawGroups() {
@@ -238,7 +264,10 @@ function drawBoard(player) {
 }
 
 function drawHistory() {
-  const newestFirst = [...state.data.matches].reverse();
+  const comp = state.comp;
+  const newestFirst = state.data.matches.filter((m) => !comp || comp.matchIds.includes(m.id)).reverse();
+  $("compFilter").hidden = !comp;
+  if (comp) $("compFilter").firstElementChild.textContent = `${compName(comp)}: ${comp.games} games`;
   $("history").replaceChildren(...newestFirst.slice(0, state.shown).map((m) => {
     const boards = el("div");
     const details = el("details", {},
@@ -290,6 +319,7 @@ async function load() {
     if (request !== state.request) return;
     state.data = data;
     state.shown = PAGE;
+    state.comp = null;  // the groups may have changed
     $("player").textContent = data.player;
     $("demo").hidden = !data.demo;
     $("refresh").hidden = data.demo;
@@ -305,6 +335,7 @@ async function load() {
     drawTiles(data);
     drawCharts();
     drawLobby(data.lobby);
+    drawComps(data.comps);
     drawGroups();
     drawHistory();
   } catch (error) {
@@ -336,6 +367,12 @@ $("tabs").addEventListener("click", (event) => {
   drawGroups();
 });
 $("more").addEventListener("click", () => { state.showAll = !state.showAll; drawGroups(); });
+$("compFilter").querySelector("button").addEventListener("click", () => {
+  state.comp = null;
+  state.shown = PAGE;
+  drawHistory();
+  $("historyTitle").focus();
+});
 $("older").addEventListener("click", () => { state.shown += PAGE; drawHistory(); });
 addEventListener("resize", drawCharts);
 load();

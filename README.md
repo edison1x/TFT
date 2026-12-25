@@ -9,6 +9,7 @@ After you finish a game, the program downloads it from the Riot API, stores it i
 
 - average placement, top 4 rate and win rate, with 95% confidence intervals
 - placement counts and your trend over time
+- your comps, found by grouping similar boards
 - your results with each trait, unit and item
 - how your level, gold and damage compare with your opponents'
 - every player's final board in each match
@@ -56,6 +57,7 @@ Riot API -> riot_api -> match_parser -> database (SQLite) -> stats -> server -> 
 | `database` | Store matches, so each is only downloaded once |
 | `sync` | Work out which matches are missing and fetch them |
 | `stats` | All calculations, as pure functions |
+| `comps` | Group similar boards into comps |
 | `json_output`, `server` | Serve the dashboard, on this computer only |
 | `demo` | Made-up matches for trying the dashboard |
 
@@ -63,9 +65,10 @@ Riot API -> riot_api -> match_parser -> database (SQLite) -> stats -> server -> 
 - **Mean placement:** x̄ ± t · s / √n, where t is the 0.975 quantile of Student's t distribution with n − 1 degrees of freedom. This assumes that games are independent and identically distributed, which is only roughly true: you improve, and the game gets patched.
 - **Top 4 and win rate:** Wilson score intervals, which behave well for small n.
 - **Adjusted placement:** (10 · m + sum of placements) / (10 + n), where m is your overall mean. This stops something you played once from topping the table. The 10 is a judgement call.
+- **Comps:** the similarity of two boards is |A ∩ B| / |A ∪ B| (Jaccard) on their sets of champions. Groups are merged by average linkage until no two have a mean similarity of at least 0.4, using the nearest-neighbour chain method, which takes O(n²) time. `src/comps.cpp` explains why this is correct. The 0.4 is a judgement call: with 8 champions each, it means sharing at least 5. Opponents' boards join the most similar group, if they reach the same 0.4.
 - **You against your lobbies:** the interval is for the mean of (your value − your opponents' average) over games.
 
-With many traits, units and items, some will look good or bad by chance alone. None of these numbers show cause and effect.
+With many comps, traits, units and items, some will look good or bad by chance alone. None of these numbers show cause and effect.
 
 ## Tests
 ```bash

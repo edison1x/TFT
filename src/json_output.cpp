@@ -6,6 +6,8 @@
 #include <rapidjson/stringbuffer.h>
 #include <rapidjson/writer.h>
 
+#include "comps.h"
+
 namespace {
 
 using Writer = rapidjson::Writer<rapidjson::StringBuffer>;
@@ -35,18 +37,45 @@ void writeIntegers(Writer& w, const char* key, const std::set<int>& values) {
     w.EndArray();
 }
 
+void writeStrings(Writer& w, const char* key, const std::vector<std::string>& values) {
+    w.Key(key);
+    w.StartArray();
+    for (const std::string& v : values) w.String(v.c_str());
+    w.EndArray();
+}
+
+/** Writes a group's results as fields of the current object. */
+void writeGroupStats(Writer& w, const GroupStats& g) {
+    field(w, "games", g.games);
+    field(w, "avg", g.avgPlacement);
+    field(w, "adjusted", g.adjustedPlacement);
+    field(w, "top4", g.top4Rate);
+    if (g.opponentBoards > 0) field(w, "opponentAvg", g.opponentPlacement);
+    field(w, "opponentBoards", g.opponentBoards);
+}
+
+void writeComps(Writer& w, const std::vector<Comp>& comps) {
+    w.Key("comps");
+    w.StartArray();
+    for (const Comp& c : comps) {
+        w.StartObject();
+        field(w, "trait", c.trait);
+        field(w, "carry", c.carry);
+        writeStrings(w, "core", c.core);
+        writeStrings(w, "matchIds", c.matchIds);
+        writeGroupStats(w, c.stats);
+        w.EndObject();
+    }
+    w.EndArray();
+}
+
 void writeGroups(Writer& w, const char* key, const std::vector<GroupStats>& groups) {
     w.Key(key);
     w.StartArray();
     for (const GroupStats& g : groups) {
         w.StartObject();
         field(w, "id", g.id);
-        field(w, "games", g.games);
-        field(w, "avg", g.avgPlacement);
-        field(w, "adjusted", g.adjustedPlacement);
-        field(w, "top4", g.top4Rate);
-        if (g.opponentBoards > 0) field(w, "opponentAvg", g.opponentPlacement);
-        field(w, "opponentBoards", g.opponentBoards);
+        writeGroupStats(w, g);
         w.EndObject();
     }
     w.EndArray();
@@ -66,10 +95,7 @@ void writePlayer(Writer& w, const Participant& p) {
         w.StartObject();
         field(w, "id", u.id);
         field(w, "stars", u.stars);
-        w.Key("items");
-        w.StartArray();
-        for (const std::string& item : u.items) w.String(item.c_str());
-        w.EndArray();
+        writeStrings(w, "items", u.items);
         w.EndObject();
     }
     w.EndArray();
@@ -123,6 +149,7 @@ std::string statsJson(const std::vector<Match>& matches, const std::string& puui
     for (int count : overview.placementCounts) w.Int(count);
     w.EndArray();
 
+    writeComps(w, computeComps(selected, puuid));
     writeGroups(w, "units", computeGroups(selected, puuid, GroupBy::Unit));
     writeGroups(w, "items", computeGroups(selected, puuid, GroupBy::Item));
     writeGroups(w, "traits", computeGroups(selected, puuid, GroupBy::Trait));

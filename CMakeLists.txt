@@ -22,12 +22,13 @@ include(FetchContent)
 FetchContent_Declare(httplib
   URL https://github.com/yhirose/cpp-httplib/archive/refs/tags/v0.18.3.tar.gz
   URL_HASH SHA256=a0567bcd6c3fe5cef1b329b96245119047f876b49e06cc129a36a7a8dffe173e
+  DOWNLOAD_EXTRACT_TIMESTAMP TRUE
   SOURCE_SUBDIR not-used)  # we only want the header, not its CMake project
 FetchContent_MakeAvailable(httplib)
 
 # ---- Core library: shared by the program and the tests ----------------------
 add_library(tft_core STATIC
-  src/config.cpp src/database.cpp src/demo.cpp src/http_client.cpp
+  src/comps.cpp src/config.cpp src/database.cpp src/demo.cpp src/http_client.cpp
   src/json_output.cpp src/match_parser.cpp src/rate_limiter.cpp
   src/riot_api.cpp src/server.cpp src/stats.cpp src/sync.cpp)
 target_include_directories(tft_core PUBLIC src)

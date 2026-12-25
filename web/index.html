@@ -60,6 +60,15 @@
     </section>
 
     <section class="card">
+      <h2>Your comps</h2>
+      <p class="note">Your final boards, grouped by how many champions they share. Each group is named after its
+        main trait and the champion you give the most items; the line below lists champions on at least 60% of
+        its boards. Select a comp to show only its games in the match history.</p>
+      <div class="scroll"><table id="comps"></table></div>
+      <p class="note" id="oneoffs"></p>
+    </section>
+
+    <section class="card">
       <h2>What you play</h2>
       <div class="tabs" id="tabs">
         <button type="button" data-group="traits" aria-pressed="true">Traits</button>
@@ -73,8 +82,9 @@
     </section>
 
     <section class="card">
-      <h2>Match history</h2>
+      <h2 id="historyTitle" tabindex="-1">Match history</h2>
       <p class="note">Select a match to see every final board.</p>
+      <p id="compFilter" hidden><span></span> <button type="button">Show all matches</button></p>
       <div id="history"></div>
       <button id="older" type="button" hidden>Show older matches</button>
     </section>
